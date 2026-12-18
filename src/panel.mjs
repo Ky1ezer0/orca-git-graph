@@ -341,7 +341,8 @@ async function loadHistory(append = false, quiet = false) {
     if (!controller.signal.aborted) { status(ui.status, error.message || String(error), true); if (!state.commits.length) empty('Choose another repository or press Refresh to retry.'); }
   } finally { if (!controller.signal.aborted) setBusy(false); }
 }
-async function refresh() {
+// follow: prefer the workspace Orca focuses over the repository already chosen.
+async function refresh(follow = false) {
   if (state.actionBusy) return;
   closeMenu();
   historyRequest?.abort(); closeDetails();
@@ -353,7 +354,8 @@ async function refresh() {
     const previous = ui.workspace.value;
     state.workspaces = result.workspaces;
     ui.workspace.replaceChildren(...result.workspaces.map(w => new Option(w.path.replace(/[/\\]+$/, '').split(/[/\\]/).at(-1) + ' · ' + (w.branch || w.name), w.id)));
-    ui.workspace.value = result.workspaces.some(w => w.id === previous) ? previous : result.selectedId || result.workspaces[0]?.id || '';
+    const kept = result.workspaces.some(w => w.id === previous) && previous;
+    ui.workspace.value = (follow ? result.selectedId || kept : kept || result.selectedId) || result.workspaces[0]?.id || '';
     ui.workspace.title = result.workspaces.find(w => w.id === ui.workspace.value)?.path || '';
     state.workspaceNotice = [result.remoteCount ? 'Remote workspaces are not supported in this version.' : '', result.truncated ? 'Orca returned a partial workspace list.' : ''].filter(Boolean).join(' ');
     if (!result.workspaces.length) {
@@ -594,7 +596,24 @@ async function executeAction(input) {
 ui.pull.addEventListener('click', () => executeAction({ action: 'fetch', workspaceId: ui.workspace.value }));
 ui['operation-continue'].addEventListener('click', () => openAction('continue'));
 ui['operation-abort'].addEventListener('click', () => openAction('abort'));
+// Show the workspace Orca focuses. The first event is the current one, which startup already shows; an event
+// for the same workspace (terminal changes) or for none changes nothing. A switch waits for settings or an action.
+let focusKey, followPending = false;
+function followFocus() {
+  if (!followPending || state.actionBusy || ui['action-dialog'].open || !ui['settings-page'].hidden) return false;
+  followPending = false;
+  refresh(true).catch(error => status(ui.status, error.message, true));
+  return true;
+}
+window.orca?.on?.('workspace.changed', ({ context } = {}) => {
+  const key = context ? context.workspaceId || context.displayName + '\n' + context.branch : null;
+  if (key === focusKey || (key === null && focusKey !== undefined)) return;
+  followPending = focusKey !== undefined;
+  focusKey = key;
+  followFocus();
+});
 function autoRefresh() {
+  if (followFocus()) return;
   if (!ui['settings-page'].hidden || !window.orca?.plugin || document.hidden || state.busy || state.actionBusy || !ui.workspace.value || !ui['context-menu'].hidden || ui['action-dialog'].open || document.body.classList.contains('resizing')) return;
   void loadHistory(false, true);
 }
@@ -604,7 +623,7 @@ window.addEventListener('focus', autoRefresh);
 document.addEventListener('visibilitychange', autoRefresh);
 window.addEventListener('pagehide', () => { clearInterval(refreshTimer); historyRequest?.abort(); detailRequest?.abort(); diffRequest?.abort(); });
 
-ui.refresh.addEventListener('click', refresh);
+ui.refresh.addEventListener('click', () => refresh());
 ui.workspace.addEventListener('change', () => { loadWorkspace().catch(error => status(ui.status, error.message, true)); });
 ui.ref.addEventListener('change', () => loadHistory());
 ui.more.addEventListener('click', () => loadHistory(true));

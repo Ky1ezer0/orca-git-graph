@@ -166,6 +166,17 @@ test('worker accepts only host-listed local workspace IDs, never client paths', 
   await assert.rejects(call('working-diff', { workspaceId: 'unknown', file: 'pending' }), /no longer available/);
 });
 
+test('worker selects the focused workspace by its id when names and branches repeat', async () => {
+  const handlers = new Map();
+  let context = { workspaceId: 'b', displayName: 'main', branch: 'main' };
+  const workspaces = ['a', 'b'].map(id => ({ id, kind: 'worktree', name: 'main', branch: 'main', path: '/' + id, hostId: 'local' }));
+  activate({ host: { call: async name => name === 'workspace.list' ? { workspaces, truncated: false } : context }, panels: { handle: (name, fn) => handlers.set(name, fn) } });
+  const selected = async () => (await handlers.get('workspaces')({}, { signal: new AbortController().signal })).selectedId;
+  assert.equal(await selected(), 'b');
+  context = { workspaceId: 'remote', displayName: 'main', branch: 'main' };
+  assert.equal(await selected(), null);
+});
+
 test('manifest declares workspace access and points to existing entrypoints', async () => {
   const manifest = JSON.parse(await readFile(new URL('../orca-plugin.json', import.meta.url), 'utf8'));
   assert.deepEqual(manifest.capabilities, [{ kind: 'workspace:read' }, { kind: 'storage:own' }]);

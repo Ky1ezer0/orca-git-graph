@@ -25,7 +25,8 @@ export default function activate(orca) {
   }
   handle('workspaces', async () => {
     const [result, context] = await Promise.all([list(), orca.host.call('workspace.readContext')]);
-    const matches = result.workspaces.filter(w => w.name === context?.displayName && w.branch === context?.branch);
+    // Orca's id names the focused workspace; without one, fall back to its name and branch.
+    const matches = result.workspaces.filter(w => context?.workspaceId ? w.id === context.workspaceId : w.name === context?.displayName && w.branch === context?.branch);
     return { ...result, selectedId: matches.length === 1 ? matches[0].id : null };
   });
   handle('history', async (input, signal) => {
